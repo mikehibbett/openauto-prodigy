@@ -59,6 +59,14 @@ void EvdevCoordBridge::setDisplayMapping(int displayW, int displayH,
     // new conversion factors apply on next updateZone or explicit rebuildAndPush
 }
 
+void EvdevCoordBridge::setEvdevRange(int maxX, int maxY) {
+    if (maxX <= 0 || maxY <= 0) return;
+    if (maxX == evdevMaxX_ && maxY == evdevMaxY_) return;
+    evdevMaxX_ = maxX;
+    evdevMaxY_ = maxY;
+    rebuildAndPush();
+}
+
 float EvdevCoordBridge::pixelToEvdevX(float px) const {
     if (displayW_ <= 0) return 0.0f;
     return px * static_cast<float>(evdevMaxX_) / static_cast<float>(displayW_);

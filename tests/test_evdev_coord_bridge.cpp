@@ -133,6 +133,27 @@ private slots:
         QVERIFY(claimed);
         QVERIFY(hit);
     }
+
+    void evdevRangeChange_movesExistingZones()
+    {
+        TouchRouter router;
+        EvdevCoordBridge bridge(&router);
+        bridge.setDisplayMapping(1024, 600, 4095, 4095);
+        int hits = 0;
+        // Bottom navbar strip
+        bridge.updateZone("nav", 5, 0.0f, 540.0f, 1024.0f, 60.0f,
+                          [&](int, float, float, TouchEvent) { ++hits; });
+
+        // Panel whose axes are plain pixels: y=570 is far above a 0-4095 zone.
+        QVERIFY(!router.dispatch(0, 500.0f, 570.0f, TouchEvent::Down));
+        bridge.setEvdevRange(1024, 600);
+        QVERIFY(router.dispatch(0, 500.0f, 570.0f, TouchEvent::Down));
+        QVERIFY(!router.dispatch(1, 500.0f, 300.0f, TouchEvent::Down));
+        QCOMPARE(hits, 1);
+
+        bridge.setEvdevRange(0, 600);  // invalid, ignored
+        QCOMPARE(bridge.evdevMaxX(), 1024);
+    }
 };
 
 QTEST_MAIN(TestEvdevCoordBridge)

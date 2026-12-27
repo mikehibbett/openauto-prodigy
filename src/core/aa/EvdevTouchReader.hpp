@@ -20,7 +20,10 @@ namespace aa {
 
 class EvdevTouchReaderTestAccess;
 
-// Reads multi-touch events directly from a Linux evdev device (MT Type B protocol).
+// Reads touch events directly from a Linux evdev device: multi-touch (MT Type B
+// protocol), or single-touch devices that only report ABS_X/ABS_Y plus a contact
+// key (BTN_TOUCH, or BTN_LEFT for resistive controllers in absolute-mouse mode).
+// Single-touch input is presented as slot 0, so everything downstream is shared.
 // Bypasses Qt's touch input entirely to avoid Wayland/evdev plugin conflicts.
 // Tracks full slot state and sends properly formed AA touch messages.
 //
@@ -73,6 +76,10 @@ signals:
     /// Emitted when a 3-finger tap gesture is detected (thread-safe, queued).
     void gestureDetected();
 
+    /// Emitted from the reader thread each time the device is opened, with the
+    /// axis maxima that touch-zone coordinates must be expressed in.
+    void axisRangesChanged(int maxX, int maxY);
+
 protected:
     void run() override;
 
@@ -106,6 +113,7 @@ private:
     void releaseAaTouchStream();
     void resetTouchState();
     void computeLetterbox();
+    void handleEvent(const input_event& event);
     void processSync();
     int countActive() const;
     bool checkGesture();
@@ -138,6 +146,12 @@ private:
     std::array<Slot, MAX_SLOTS> prevSlots_;  // state before this SYN
     std::array<bool, MAX_SLOTS> aaActive_{}; // pointers whose DOWN reached AA
     int currentSlot_ = 0;
+
+    // Single-touch devices (reader thread only). The kernel only reports axis
+    // values that changed, so the last position outlives slot resets.
+    bool singleTouch_ = false;
+    int singleX_ = 0;
+    int singleY_ = 0;
     std::atomic<bool> stopRequested_{false};
     std::atomic<bool> requestedGrab_{false};
     bool deviceGrabbed_ = false; // reader thread only

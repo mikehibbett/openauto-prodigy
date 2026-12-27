@@ -169,7 +169,7 @@ therefore readable and writable with `ConfigService` dot paths.
 | `display.wallpaper_override` | string | empty | Empty uses the theme wallpaper; `none` disables it; custom choices are `file://` URLs. |
 | `display.clock_24h` | bool | `false` | Clock-format preference. |
 | `display.force_dark_mode` | bool | `true` | Forces the dark palette while real night state continues to drive AA sensors. |
-| `touch.device` | string | empty | evdev device path; empty enables device scanning. |
+| `touch.device` | string | empty | evdev device path; empty enables device scanning, which picks the first multi-touch screen, then the first single-touch panel. |
 | `home.gridDensityBias` | int | `0` | Grid density bias; typed access clamps it to -1 through 1. |
 | `navbar.edge` | string | `bottom` | `bottom`, `top`, `left`, or `right`. |
 | `navbar.show_during_aa` | bool | `true` | Whether the navbar remains visible during projection. |
