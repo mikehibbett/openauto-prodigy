@@ -112,6 +112,14 @@ axis ranges, and maps the visible display viewport into the same content
 dimensions advertised in `touch_screen_config`. Navbar margins and video
 letterboxing are included in that mapping.
 
+Single-touch panels work through the same path. A device with no `ABS_MT_*`
+axes is read from `ABS_X`/`ABS_Y`, with `BTN_TOUCH` or `BTN_LEFT` as the
+contact, and presented as slot 0. That covers resistive controllers such as the
+Microchip AR1100 in either its absolute-mouse (USB `04d8:0c02`) or digitizer
+(`04d8:0c03`) mode. Two-finger zoom and the 3-finger overlay gesture are not
+available on such panels. Auto-detection prefers a multi-touch screen; set
+`touch.device` to the panel's `/dev/input/by-id/` path if both are attached.
+
 The device is grabbed only while Android Auto is connected. On disconnect it
 is released back to Wayland/libinput, preventing duplicate input while keeping
 the launcher usable. Current diagnostics log the detected device, display and

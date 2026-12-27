@@ -31,6 +31,9 @@ public:
 
     void setDisplayMapping(int displayW, int displayH, int evdevMaxX, int evdevMaxY);
 
+    /// Adopt the axis maxima read from the touch device and re-push all zones.
+    void setEvdevRange(int maxX, int maxY);
+
     // Accessors for testing
     int displayW() const { return displayW_; }
     int displayH() const { return displayH_; }

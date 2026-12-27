@@ -88,6 +88,10 @@ Hard-won protocol behavior for the Android Auto runtime. Root `AGENTS.md` holds 
 - **During AA, Navbar touch uses evdev zones registered by `NavbarController`**
   through `EvdevCoordBridge`; EVIOCGRAB prevents the Navbar's QML `MouseArea`s
   from owning Pi touch input.
+- **Single-touch panels map to slot 0.** Without `ABS_MT_*` axes the reader uses
+  `ABS_X`/`ABS_Y` with `BTN_TOUCH` or `BTN_LEFT`; the 3-finger gesture cannot fire.
+- **Touch zones use the device's real axis range**, sent by
+  `EvdevTouchReader::axisRangesChanged`; 4095 is only the value before it opens.
 - **3-finger gesture:** 3 simultaneous touches within 200ms → suppress AA forwarding, emit the overlay signal.
 - **Qt's evdevtouch plugin causes duplicate events** — direct evdev with EVIOCGRAB is the only supported touch path (why `EvdevTouchReader` exists).
 

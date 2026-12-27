@@ -31,6 +31,21 @@ public:
         reader.slots_[slot].dirty = true;
     }
 
+    static void setSingleTouch(EvdevTouchReader& reader)
+    {
+        reader.singleTouch_ = true;
+        reader.deviceGrabbed_ = true;
+    }
+
+    static void feed(EvdevTouchReader& reader, int type, int code, int value)
+    {
+        input_event event{};
+        event.type = static_cast<__u16>(type);
+        event.code = static_cast<__u16>(code);
+        event.value = value;
+        reader.handleEvent(event);
+    }
+
     static void process(EvdevTouchReader& reader) { reader.processSync(); }
 
     static void applyGrab(EvdevTouchReader& reader)
@@ -173,6 +188,9 @@ private slots:
     void videoMappingUpdateIsAtomicAndRetainsNavbarThickness();
     void grabMutationIsAppliedAtReaderBoundary();
     void ownershipLossCancelsPhoneVisiblePointers();
+    void singleTouchDownMoveUp_data();
+    void singleTouchDownMoveUp();
+    void singleTouchKeepsUnchangedAxisAfterReset();
     void deviceLossReopens_data();
     void deviceLossReopens();
     void stopInterruptsReconnectWait();
@@ -347,6 +365,96 @@ void TestEvdevTouchReader::ownershipLossCancelsPhoneVisiblePointers()
 
     EvdevTouchReaderTestAccess::reset(reader);
     QCOMPARE(sendSpy.count(), 4);
+}
+
+void TestEvdevTouchReader::singleTouchDownMoveUp_data()
+{
+    QTest::addColumn<int>("displayW");
+    QTest::addColumn<int>("displayH");
+    QTest::addColumn<int>("contactKey");
+    QTest::addColumn<bool>("keyFirst");
+    QTest::newRow("800x480 mouse mode") << 800 << 480 << BTN_LEFT << true;
+    QTest::newRow("800x480 digitizer mode") << 800 << 480 << BTN_TOUCH << false;
+    QTest::newRow("1024x600 digitizer mode") << 1024 << 600 << BTN_TOUCH << false;
+}
+
+void TestEvdevTouchReader::singleTouchDownMoveUp()
+{
+    QFETCH(int, displayW);
+    QFETCH(int, displayH);
+    QFETCH(int, contactKey);
+    QFETCH(bool, keyFirst);
+
+    oaa::hu::InputChannelHandler input;
+    input.onChannelOpened();
+    QSignalSpy sendSpy(&input, &oaa::IChannelHandler::sendRequested);
+    oap::aa::TouchHandler touch;
+    touch.setHandler(&input);
+    // Video content matches the panel, so AA coordinates equal panel pixels.
+    EvdevTouchReader reader(&touch, "/not-used", displayW, displayH, displayW, displayH);
+    EvdevTouchReaderTestAccess::configure(reader, 4095, 4095);
+    EvdevTouchReaderTestAccess::setSingleTouch(reader);
+    const auto feed = [&reader](int type, int code, int value) {
+        EvdevTouchReaderTestAccess::feed(reader, type, code, value);
+    };
+
+    if (keyFirst)
+        feed(EV_KEY, contactKey, 1);
+    feed(EV_ABS, ABS_X, 2048);
+    feed(EV_ABS, ABS_Y, 1024);
+    if (!keyFirst)
+        feed(EV_KEY, contactKey, 1);
+    feed(EV_SYN, SYN_REPORT, 0);
+
+    QCOMPARE(sendSpy.count(), 1);
+    const auto down = indicationAt(sendSpy, 0).touch_event();
+    QCOMPARE(down.touch_action(), 0);
+    QCOMPARE(down.touch_location_size(), 1);
+    QCOMPARE(down.touch_location(0).pointer_id(), 0u);
+    QVERIFY(qAbs(int(down.touch_location(0).x()) - displayW / 2) <= 1);
+    QVERIFY(qAbs(int(down.touch_location(0).y()) - displayH / 4) <= 1);
+
+    feed(EV_ABS, ABS_X, 4095);
+    feed(EV_SYN, SYN_REPORT, 0);
+    QCOMPARE(sendSpy.count(), 2);
+    const auto move = indicationAt(sendSpy, 1).touch_event();
+    QCOMPARE(move.touch_action(), 2);
+    QVERIFY(qAbs(int(move.touch_location(0).x()) - displayW) <= 1);
+    QVERIFY(qAbs(int(move.touch_location(0).y()) - displayH / 4) <= 1);
+
+    feed(EV_KEY, contactKey, 0);
+    feed(EV_SYN, SYN_REPORT, 0);
+    QCOMPARE(sendSpy.count(), 3);
+    const auto up = indicationAt(sendSpy, 2).touch_event();
+    QCOMPARE(up.touch_action(), 1);
+    QCOMPARE(up.touch_location_size(), 1);
+}
+
+void TestEvdevTouchReader::singleTouchKeepsUnchangedAxisAfterReset()
+{
+    oaa::hu::InputChannelHandler input;
+    input.onChannelOpened();
+    QSignalSpy sendSpy(&input, &oaa::IChannelHandler::sendRequested);
+    oap::aa::TouchHandler touch;
+    touch.setHandler(&input);
+    EvdevTouchReader reader(&touch, "/not-used", 1000, 1000, 1000, 1000);
+    EvdevTouchReaderTestAccess::configure(reader);
+    EvdevTouchReaderTestAccess::setSingleTouch(reader);
+
+    EvdevTouchReaderTestAccess::feed(reader, EV_ABS, ABS_X, 300);
+    EvdevTouchReaderTestAccess::feed(reader, EV_ABS, ABS_Y, 400);
+    EvdevTouchReaderTestAccess::feed(reader, EV_SYN, SYN_REPORT, 0);
+    QCOMPARE(sendSpy.count(), 0);  // position without contact is not a touch
+    EvdevTouchReaderTestAccess::reset(reader);
+
+    // The kernel suppresses unchanged axes, so only Y and the key arrive.
+    EvdevTouchReaderTestAccess::feed(reader, EV_ABS, ABS_Y, 500);
+    EvdevTouchReaderTestAccess::feed(reader, EV_KEY, BTN_TOUCH, 1);
+    EvdevTouchReaderTestAccess::feed(reader, EV_SYN, SYN_REPORT, 0);
+    QCOMPARE(sendSpy.count(), 1);
+    const auto down = indicationAt(sendSpy, 0).touch_event();
+    QVERIFY(qAbs(int(down.touch_location(0).x()) - 300) <= 1);
+    QVERIFY(qAbs(int(down.touch_location(0).y()) - 500) <= 1);
 }
 
 void TestEvdevTouchReader::deviceLossReopens_data()

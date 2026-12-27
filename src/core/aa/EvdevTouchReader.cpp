@@ -217,18 +217,37 @@ void EvdevTouchReader::closeDevice()
 void EvdevTouchReader::queryAxisRanges()
 {
     struct input_absinfo absX{}, absY{};
-    if (::ioctl(fd_, EVIOCGABS(ABS_MT_POSITION_X), &absX) == 0) {
-        screenWidth_ = std::max(1, absX.maximum);
-        if (absX.minimum != 0)
-            qCWarning(lcAA) << "X axis min=" << absX.minimum
-                            << "(non-zero — coordinate normalization may be off)";
+    const bool multiTouch =
+        ::ioctl(fd_, EVIOCGABS(ABS_MT_POSITION_X), &absX) == 0
+        && ::ioctl(fd_, EVIOCGABS(ABS_MT_POSITION_Y), &absY) == 0
+        && absX.maximum > absX.minimum && absY.maximum > absY.minimum;
+
+    singleTouch_ = false;
+    if (!multiTouch) {
+        absX = {};
+        absY = {};
+        singleTouch_ =
+            ::ioctl(fd_, EVIOCGABS(ABS_X), &absX) == 0
+            && ::ioctl(fd_, EVIOCGABS(ABS_Y), &absY) == 0
+            && absX.maximum > absX.minimum && absY.maximum > absY.minimum;
+        if (!singleTouch_) {
+            qCWarning(lcAA) << "No usable touch axes on" << devicePath_.c_str();
+            return;
+        }
+        singleX_ = absX.value;
+        singleY_ = absY.value;
+        qCInfo(lcAA) << "Single-touch device: gestures needing more than one finger are unavailable";
     }
-    if (::ioctl(fd_, EVIOCGABS(ABS_MT_POSITION_Y), &absY) == 0) {
-        screenHeight_ = std::max(1, absY.maximum);
-        if (absY.minimum != 0)
-            qCWarning(lcAA) << "Y axis min=" << absY.minimum
-                            << "(non-zero — coordinate normalization may be off)";
-    }
+
+    screenWidth_ = std::max(1, absX.maximum);
+    screenHeight_ = std::max(1, absY.maximum);
+    if (absX.minimum != 0)
+        qCWarning(lcAA) << "X axis min=" << absX.minimum
+                        << "(non-zero — coordinate normalization may be off)";
+    if (absY.minimum != 0)
+        qCWarning(lcAA) << "Y axis min=" << absY.minimum
+                        << "(non-zero — coordinate normalization may be off)";
+    emit axisRangesChanged(screenWidth_, screenHeight_);
 }
 
 int EvdevTouchReader::pollDevice(short& revents, int timeoutMs)
@@ -315,6 +334,64 @@ void EvdevTouchReader::applyRequestedGrab()
         : "Device ungrabbed — touch returned to Wayland");
 }
 
+void EvdevTouchReader::handleEvent(const input_event& ev)
+{
+    switch (ev.type) {
+    case EV_KEY:
+        if (singleTouch_ && (ev.code == BTN_TOUCH || ev.code == BTN_LEFT)) {
+            slots_[0].trackingId = ev.value != 0 ? 0 : -1;
+            slots_[0].x = singleX_;
+            slots_[0].y = singleY_;
+            slots_[0].dirty = true;
+        }
+        break;
+    case EV_ABS:
+        if (singleTouch_) {
+            if (ev.code == ABS_X)
+                singleX_ = ev.value;
+            else if (ev.code == ABS_Y)
+                singleY_ = ev.value;
+            else
+                break;
+            // Axis and key events may arrive in either order within a report.
+            slots_[0].x = singleX_;
+            slots_[0].y = singleY_;
+            slots_[0].dirty = true;
+            break;
+        }
+        switch (ev.code) {
+        case ABS_MT_SLOT:
+            currentSlot_ = std::clamp(ev.value, 0, MAX_SLOTS - 1);
+            break;
+        case ABS_MT_TRACKING_ID:
+            slots_[currentSlot_].trackingId = ev.value;
+            slots_[currentSlot_].dirty = true;
+            break;
+        case ABS_MT_POSITION_X:
+            slots_[currentSlot_].x = ev.value;
+            slots_[currentSlot_].dirty = true;
+            break;
+        case ABS_MT_POSITION_Y:
+            slots_[currentSlot_].y = ev.value;
+            slots_[currentSlot_].dirty = true;
+            break;
+        }
+        break;
+    case EV_SYN:
+        if (ev.code == SYN_REPORT) {
+            if (deviceGrabbed_) {
+                processSync();
+            } else {
+                checkGesture();
+                for (auto& slot : slots_)
+                    slot.dirty = false;
+                prevSlots_ = slots_;
+            }
+        }
+        break;
+    }
+}
+
 void EvdevTouchReader::run()
 {
     while (!stopRequested_.load(std::memory_order_acquire)) {
@@ -371,39 +448,7 @@ void EvdevTouchReader::run()
                 break;
             }
 
-            switch (ev.type) {
-            case EV_ABS:
-                switch (ev.code) {
-                case ABS_MT_SLOT:
-                    currentSlot_ = std::clamp(ev.value, 0, MAX_SLOTS - 1);
-                    break;
-                case ABS_MT_TRACKING_ID:
-                    slots_[currentSlot_].trackingId = ev.value;
-                    slots_[currentSlot_].dirty = true;
-                    break;
-                case ABS_MT_POSITION_X:
-                    slots_[currentSlot_].x = ev.value;
-                    slots_[currentSlot_].dirty = true;
-                    break;
-                case ABS_MT_POSITION_Y:
-                    slots_[currentSlot_].y = ev.value;
-                    slots_[currentSlot_].dirty = true;
-                    break;
-                }
-                break;
-            case EV_SYN:
-                if (ev.code == SYN_REPORT) {
-                    if (deviceGrabbed_) {
-                        processSync();
-                    } else {
-                        checkGesture();
-                        for (auto& slot : slots_)
-                            slot.dirty = false;
-                        prevSlots_ = slots_;
-                    }
-                }
-                break;
-            }
+            handleEvent(ev);
         }
 
         closeDevice();

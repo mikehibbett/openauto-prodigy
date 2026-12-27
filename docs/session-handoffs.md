@@ -4,6 +4,36 @@ Newest entries first.
 
 ---
 
+## 2026-12-27 — Single-touch HDMI panels and 800x480
+
+**What changed:** `EvdevTouchReader` accepts devices without `ABS_MT_*` axes,
+reading `ABS_X`/`ABS_Y` with `BTN_TOUCH` or `BTN_LEFT` and presenting them as
+slot 0. `InputDeviceScanner` falls back to such a panel when no multi-touch
+screen is present. Navbar and gesture touch zones now use the axis range read
+from the device instead of an assumed 0-4095.
+
+**Why:** the bench panel is 800x480 with a Microchip AR1100 resistive
+controller, which is single-contact in every mode. One build serves it and the
+1024x600 panel, because the UI and AA margins already follow the window size.
+
+**Status:** NOT HARDWARE-TESTED. No AR1100 has been driven through this code.
+
+**Verification:** native build including the app target on Ubuntu 25.04
+(Qt 6.8.3), not the Trixie target. `ctest --output-on-failure` passes as a
+non-root user except `test_ops_install_contracts`, which needs
+`docs/pi-config/restart.sh` to be executable (it is mode 100644 in git);
+`test_ops_systemd_lifecycle` was skipped (no systemd). Home screen rendered
+full-screen under headless labwc at 800x480 and 1024x600; settings pages checked at
+both sizes under Xvfb with openbox. No ARM cross-build:
+the Debian mirror was unreachable.
+
+**Review:** not run; the Codex reviewer is not available in that environment.
+
+**Next 1-3 steps:** build on the bench Pi 5; test taps, drags and navbar buttons
+during AA; decide whether to switch the AR1100 to digitizer mode.
+
+---
+
 ## 2026-08-06 — Cross-repository live vehicle-data slice completed
 
 **What changed:** updated Prodigy's current roadmap after Gauge Studio and the

@@ -117,6 +117,11 @@ void AndroidAutoRuntimeBridge::setup(AndroidAutoOrchestrator* orchestrator,
                 this, &AndroidAutoRuntimeBridge::gestureTriggered,
                 Qt::QueuedConnection);
 
+        // Touch controllers differ in axis range; zones must use the real one.
+        connect(touchReader_, &EvdevTouchReader::axisRangesChanged,
+                coordBridge_, &EvdevCoordBridge::setEvdevRange,
+                Qt::QueuedConnection);
+
         updateVideoMapping(aaW, aaH);
         touchReader_->start();
         qCInfo(lcAA) << "Touch:" << touchDevice
@@ -147,7 +152,8 @@ void AndroidAutoRuntimeBridge::setup(AndroidAutoOrchestrator* orchestrator,
                 if (touchReader_)
                     touchReader_->setDisplayDimensions(w, h);
                 if (coordBridge_)
-                    coordBridge_->setDisplayMapping(w, h, 4095, 4095);
+                    coordBridge_->setDisplayMapping(
+                        w, h, coordBridge_->evdevMaxX(), coordBridge_->evdevMaxY());
                 if (orchestrator) {
                     orchestrator->setDisplayDimensions(w, h);
                     orchestrator->setNavbarThickness(navbarThick_);
